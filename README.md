@@ -68,6 +68,28 @@ All tests run on GitHub Actions at 00:00 UTC daily. Providers are tested using C
 
 <br>
 
+## Scale Benchmark
+
+The scale benchmark can run coordinator workers in local Runloop Devboxes and copy artifacts back to this checkout. `RUNLOOP_API_KEY` is required for the coordinator Devboxes and for `--provider runloop`; provider-specific keys are forwarded from your environment.
+
+Small smoke run:
+
+```bash
+npm run bench:scale:runloop -- --provider runloop --total 10 --devboxes 1
+```
+
+Scaled run:
+
+```bash
+npm run bench:scale:runloop -- --provider runloop --total 100000 --devboxes 20 --resource-size LARGE
+```
+
+Local artifacts are written under `results/scale/<group_id>/` by default. Each shard gets `raw.jsonl`, `coordinator.log`, `metrics.jsonl`, `summary.json`, and `launcher.json`; the group root has `run.json`. The ComputeSDK bench platform is disabled by default and is only used when `--platform` is passed with `COMPUTESDK_API_KEY` or `COMPUTESDK_ADMIN_API_KEY`.
+
+Coordinator Devboxes are shut down after artifacts are copied. If the launcher is interrupted, use the Runloop dashboard to clean up any remaining Devboxes with the generated `scale-<group_id>-s...` names.
+
+<br>
+
 ## Transparency
 
 - 📖 **Open source** — All benchmark code is public

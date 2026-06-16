@@ -32,6 +32,7 @@ const PROVIDER_SECRET_VARS = [
   'DAYTONA_API_KEY',
   'CSB_API_KEY',
   'RUNLOOP_API_KEY',
+  'RUNLOOP_BASE_URL',
   'TENSORLAKE_API_KEY',
   'DECLAW_API_KEY',
   'VERCEL_TOKEN',
@@ -62,6 +63,7 @@ interface Args {
   blueprintId?: string;
   snapshotId?: string;
   keepAliveMs: number;
+  runloopBaseUrl?: string;
   groupId?: string;
   label?: string;
   localOutputDir?: string;
@@ -112,6 +114,7 @@ function usage(): string {
     '  --blueprint-id <id>          Runloop Blueprint ID for coordinator Devboxes',
     '  --snapshot-id <id>           Runloop Snapshot ID for coordinator Devboxes',
     `  --keep-alive-ms <n>          Provider sandbox keep-alive override (default: ${DEFAULT_KEEP_ALIVE_MS})`,
+    '  --runloop-base-url <url>     Runloop API base URL for coordinator and provider',
     '  --group-id <id>              Override generated group id',
     '  --label <name>               Benchmark label (default: scale.<provider>)',
     '  --local-output-dir <path>    Local result directory (default: results/scale/<group_id>)',
@@ -148,6 +151,7 @@ function parseArgs(): Args {
     else if (a === '--blueprint-id') out.blueprintId = next();
     else if (a === '--snapshot-id') out.snapshotId = next();
     else if (a === '--keep-alive-ms') out.keepAliveMs = parseInteger(next(), '--keep-alive-ms');
+    else if (a === '--runloop-base-url') out.runloopBaseUrl = normalizeBaseUrl(next(), '--runloop-base-url');
     else if (a === '--group-id') out.groupId = next();
     else if (a === '--label') out.label = next();
     else if (a === '--local-output-dir') out.localOutputDir = next();
@@ -172,6 +176,9 @@ function parseArgs(): Args {
     die(`--duration must be like 30m, 2h, 1h30m, 45s, or a number of minutes (got: ${out.duration})`);
   }
   if (!process.env.RUNLOOP_API_KEY) die('RUNLOOP_API_KEY is required to create coordinator Devboxes');
+  if (!out.runloopBaseUrl && process.env.RUNLOOP_BASE_URL) {
+    out.runloopBaseUrl = normalizeBaseUrl(process.env.RUNLOOP_BASE_URL, 'RUNLOOP_BASE_URL');
+  }
   return { ...(out as Args), durationMs };
 }
 
@@ -186,6 +193,17 @@ function parseResourceSize(value: string): ResourceSize {
     die(`--resource-size must be one of ${allowed.join(', ')}`);
   }
   return value as ResourceSize;
+}
+
+function normalizeBaseUrl(value: string, name: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) die(`${name} must not be empty`);
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    return new URL(withProtocol).toString().replace(/\/$/, '');
+  } catch {
+    die(`${name} must be a valid URL or host`);
+  }
 }
 
 function parseDurationMs(value: string): number | null {
@@ -295,6 +313,7 @@ function buildShardEnv(input: {
     if (process.env.COMPUTESDK_API_KEY) env.COMPUTESDK_API_KEY = process.env.COMPUTESDK_API_KEY;
     if (process.env.COMPUTESDK_ADMIN_API_KEY) env.COMPUTESDK_ADMIN_API_KEY = process.env.COMPUTESDK_ADMIN_API_KEY;
   }
+  if (input.args.runloopBaseUrl) env.RUNLOOP_BASE_URL = input.args.runloopBaseUrl;
   for (const key of [...PROVIDER_SECRET_VARS, ...OPTIONAL_FORWARD_VARS]) {
     const value = process.env[key];
     if (value) env[key] = value;
@@ -502,6 +521,7 @@ async function writeFallbackSummary(
 
 async function main(): Promise<void> {
   const args = parseArgs();
+  if (args.runloopBaseUrl) process.env.RUNLOOP_BASE_URL = args.runloopBaseUrl;
   const perDevbox = args.total / args.devboxes;
   const githubSha = process.env.GITHUB_SHA ?? shortSha();
   const stamp = utcStamp();
@@ -523,6 +543,7 @@ async function main(): Promise<void> {
   console.log(`  duration:   ${args.duration}`);
   console.log(`  resource:   ${args.resourceSize}`);
   console.log(`  keepalive:  ${args.keepAliveMs}ms`);
+  console.log(`  runloop api:${args.runloopBaseUrl ? ` ${args.runloopBaseUrl}` : ' default'}`);
   console.log(`  group_id:   ${groupId}`);
   console.log(`  output:     ${outputRoot}`);
   console.log(`  platform:   ${args.platform ? 'requested' : 'disabled'}`);
@@ -547,6 +568,7 @@ async function main(): Promise<void> {
     resource_size: args.resourceSize,
     duration: args.duration,
     keep_alive_ms: args.keepAliveMs,
+    runloop_base_url: args.runloopBaseUrl ?? null,
     label: args.label ?? `scale.${args.provider}`,
     github_sha: githubSha,
     platform_run_id: benchmarkRunId,

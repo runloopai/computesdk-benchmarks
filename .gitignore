@@ -1,6 +1,8 @@
 .env
 node_modules/
 .DS_Store
-
+dist/
 scale.cjs
+scale-run.log
+results/scale/
 fetch-raw-json.ts

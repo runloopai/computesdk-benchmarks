@@ -63,6 +63,8 @@ interface Args {
   blueprintId?: string;
   snapshotId?: string;
   keepAliveMs: number;
+  runloopApiKey?: string;
+  runloopApiKeySource?: string;
   runloopBaseUrl?: string;
   groupId?: string;
   label?: string;
@@ -114,6 +116,8 @@ function usage(): string {
     '  --blueprint-id <id>          Runloop Blueprint ID for coordinator Devboxes',
     '  --snapshot-id <id>           Runloop Snapshot ID for coordinator Devboxes',
     `  --keep-alive-ms <n>          Provider sandbox keep-alive override (default: ${DEFAULT_KEEP_ALIVE_MS})`,
+    '  --runloop-api-key-env <var>  Read Runloop API key from another env var',
+    '  --runloop-api-key <value>    Runloop API key value or $ENV reference',
     '  --runloop-base-url <url>     Runloop API base URL for coordinator and provider',
     '  --group-id <id>              Override generated group id',
     '  --label <name>               Benchmark label (default: scale.<provider>)',
@@ -151,6 +155,16 @@ function parseArgs(): Args {
     else if (a === '--blueprint-id') out.blueprintId = next();
     else if (a === '--snapshot-id') out.snapshotId = next();
     else if (a === '--keep-alive-ms') out.keepAliveMs = parseInteger(next(), '--keep-alive-ms');
+    else if (a === '--runloop-api-key-env') {
+      const envName = normalizeEnvVarName(next(), '--runloop-api-key-env');
+      out.runloopApiKey = requiredEnvValue(envName, '--runloop-api-key-env');
+      out.runloopApiKeySource = envName;
+    }
+    else if (a === '--runloop-api-key') {
+      const resolved = resolveSecretArg(next(), '--runloop-api-key');
+      out.runloopApiKey = resolved.value;
+      out.runloopApiKeySource = resolved.source;
+    }
     else if (a === '--runloop-base-url') out.runloopBaseUrl = normalizeBaseUrl(next(), '--runloop-base-url');
     else if (a === '--group-id') out.groupId = next();
     else if (a === '--label') out.label = next();
@@ -175,7 +189,11 @@ function parseArgs(): Args {
   if (durationMs == null) {
     die(`--duration must be like 30m, 2h, 1h30m, 45s, or a number of minutes (got: ${out.duration})`);
   }
-  if (!process.env.RUNLOOP_API_KEY) die('RUNLOOP_API_KEY is required to create coordinator Devboxes');
+  if (!out.runloopApiKey && process.env.RUNLOOP_API_KEY) {
+    out.runloopApiKey = process.env.RUNLOOP_API_KEY;
+    out.runloopApiKeySource = 'RUNLOOP_API_KEY';
+  }
+  if (!out.runloopApiKey) die('RUNLOOP_API_KEY is required, or pass --runloop-api-key-env <var>');
   if (!out.runloopBaseUrl && process.env.RUNLOOP_BASE_URL) {
     out.runloopBaseUrl = normalizeBaseUrl(process.env.RUNLOOP_BASE_URL, 'RUNLOOP_BASE_URL');
   }
@@ -193,6 +211,32 @@ function parseResourceSize(value: string): ResourceSize {
     die(`--resource-size must be one of ${allowed.join(', ')}`);
   }
   return value as ResourceSize;
+}
+
+function normalizeEnvVarName(value: string, name: string): string {
+  const trimmed = value.trim();
+  const braced = /^\$\{(.+)\}$/.exec(trimmed);
+  const withoutSigil = (braced?.[1] ?? trimmed.replace(/^\$/, '')).trim();
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(withoutSigil)) {
+    die(`${name} must be an environment variable name`);
+  }
+  return withoutSigil;
+}
+
+function requiredEnvValue(envName: string, name: string): string {
+  const value = process.env[envName];
+  if (!value) die(`${name} referenced ${envName}, but that variable is not set`);
+  return value;
+}
+
+function resolveSecretArg(value: string, name: string): { value: string; source: string } {
+  const trimmed = value.trim();
+  if (!trimmed) die(`${name} must not be empty`);
+  if (trimmed.startsWith('$')) {
+    const envName = normalizeEnvVarName(trimmed, name);
+    return { value: requiredEnvValue(envName, name), source: envName };
+  }
+  return { value: trimmed, source: 'literal' };
 }
 
 function normalizeBaseUrl(value: string, name: string): string {
@@ -521,6 +565,7 @@ async function writeFallbackSummary(
 
 async function main(): Promise<void> {
   const args = parseArgs();
+  process.env.RUNLOOP_API_KEY = args.runloopApiKey;
   if (args.runloopBaseUrl) process.env.RUNLOOP_BASE_URL = args.runloopBaseUrl;
   const perDevbox = args.total / args.devboxes;
   const githubSha = process.env.GITHUB_SHA ?? shortSha();
@@ -543,6 +588,7 @@ async function main(): Promise<void> {
   console.log(`  duration:   ${args.duration}`);
   console.log(`  resource:   ${args.resourceSize}`);
   console.log(`  keepalive:  ${args.keepAliveMs}ms`);
+  console.log(`  key source: ${args.runloopApiKeySource ?? 'RUNLOOP_API_KEY'}`);
   console.log(`  runloop api:${args.runloopBaseUrl ? ` ${args.runloopBaseUrl}` : ' default'}`);
   console.log(`  group_id:   ${groupId}`);
   console.log(`  output:     ${outputRoot}`);
@@ -568,6 +614,7 @@ async function main(): Promise<void> {
     resource_size: args.resourceSize,
     duration: args.duration,
     keep_alive_ms: args.keepAliveMs,
+    runloop_api_key_source: args.runloopApiKeySource ?? 'RUNLOOP_API_KEY',
     runloop_base_url: args.runloopBaseUrl ?? null,
     label: args.label ?? `scale.${args.provider}`,
     github_sha: githubSha,

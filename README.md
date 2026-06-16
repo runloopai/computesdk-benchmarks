@@ -81,7 +81,7 @@ npm run bench:scale:runloop -- --provider runloop --total 10 --devboxes 1
 Run against Runloop Pro via ComputeSDK:
 
 ```bash
-npm run bench:scale:runloop -- --provider runloop --total 10 --devboxes 1 --runloop-base-url api.runloop.pro
+npm run bench:scale:runloop -- --provider runloop --total 10 --devboxes 1 --runloop-base-url api.runloop.pro --runloop-api-key-env runloop_api_key_dev
 ```
 
 Scaled run:
